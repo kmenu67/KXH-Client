@@ -2,6 +2,6 @@
   "required": true,
   "package": "khangdz.kxhclient.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["GameRendererAccessor", "KeyboardMixin", "ClientPlayNetworkHandlerMixin", "CameraMixin", "EntityMixin", "GameRendererMixin", "WorldChunkMixin", "ClientWorldMixin"],
+  "client": ["GameRendererAccessor", "KeyboardMixin", "ClientPlayNetworkHandlerMixin", "CameraMixin", "EntityMixin", "GameRendererMixin", "WorldChunkMixin", "ClientWorldMixin", "ClientWorldAccessor", "PendingUpdateManagerAccessor"],
   "injectors": { "defaultRequire": 1 }
 }

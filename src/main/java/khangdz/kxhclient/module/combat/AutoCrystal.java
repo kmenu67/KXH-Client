@@ -1,6 +1,8 @@
 package khangdz.kxhclient.module.combat;
 
 import khangdz.kxhclient.util.Lang;
+import khangdz.kxhclient.mixin.ClientWorldAccessor;
+import khangdz.kxhclient.mixin.PendingUpdateManagerAccessor;
 import khangdz.kxhclient.module.Category;
 import khangdz.kxhclient.module.Module;
 import khangdz.kxhclient.setting.BoolSetting;
@@ -281,7 +283,8 @@ public final class AutoCrystal extends Module {
             pending = best;
             if (accepted) {
                 // What the client shows now is only its own guess. Wait for the server.
-                sequence = client.world.getPendingUpdateManager().getSequence();
+                sequence = ((PendingUpdateManagerAccessor) ((ClientWorldAccessor) client.world).kxhclient$pendingUpdates())
+                        .kxhclient$sequence();
                 phase = Phase.WAIT_BASE;
                 pendingDeadline = ticks + confirmTicks(client) + 10;
                 report(client, "Waiting for server", best);
