@@ -12,8 +12,15 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.registry.Registries;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
 
-/** Turns the real camera toward a target inside the FOV cone. Target types follow Kill Aura's filters. */
+/** Picks a target inside the FOV cone, can turn the camera to it and can attack it. */
 public final class Aimbot extends Module {
     private static final int SEGMENTS = 64;
     private static final float[] COS = new float[SEGMENTS + 1];
@@ -36,29 +43,54 @@ public final class Aimbot extends Module {
     private final BoolSetting showFov = add(new BoolSetting("show_fov", "Show FOV", true));
     private final ColorSetting color = add(new ColorSetting("fov_color", "FOV color", 0xFFFFFF));
     private final NumberSetting opacity = add(new NumberSetting("fov_opacity", "FOV opacity %", 60, 10, 100, 5));
+    private final BoolSetting rotate = add(new BoolSetting("rotate", "Rotate camera", true));
+    // Targets
+    private final BoolSetting hostiles = add(new BoolSetting("hostiles", "Hostile mobs", true));
+    private final BoolSetting passives = add(new BoolSetting("passives", "Passive mobs", false));
+    private final BoolSetting players = add(new BoolSetting("players", "Players", false));
+    private final BoolSetting others = add(new BoolSetting("others", "Other mobs", false));
+    private final BoolSetting ignoreNamed = add(new BoolSetting("ignore_named", "Ignore named", false));
+    private final BoolSetting ignoreTamed = add(new BoolSetting("ignore_tamed", "Ignore tamed", true));
+    // Auto Click
+    private final BoolSetting autoClick = add(new BoolSetting("auto_click", "Auto Click", false));
+    private final CycleSetting timing = add(new CycleSetting("timing", "Click timing", 0, "Weapon cooldown", "CPS"));
+    private final NumberSetting minCps = add(new NumberSetting("min_cps", "Min CPS", 8, 1, 20, 1));
+    private final NumberSetting maxCps = add(new NumberSetting("max_cps", "Max CPS", 12, 1, 20, 1));
+    private final BoolSetting random = add(new BoolSetting("random", "Random interval", true));
+    private final TargetSelector selector =
+            new TargetSelector(hostiles, passives, players, others, ignoreNamed, ignoreTamed);
     private final Projector projector = new Projector();
-    private final KillAura killAura;
     private LivingEntity target;
+    private LivingEntity attacked;
+    private long nextClick;
+    private boolean attacking;
+    private Consumer<String> onKill;
 
-    public Aimbot(KillAura killAura) {
-        super("aimbot", "Aimbot", "Turns your camera toward targets", Category.COMBAT);
-        this.killAura = killAura;
+    public Aimbot() {
+        super("aimbot", "Aimbot", "Aims at targets and can attack them", Category.COMBAT);
     }
 
-    /** The entity being aimed at, or null. */
-    LivingEntity target() { return isEnabled() ? target : null; }
+    public void setKillListener(Consumer<String> listener) { onKill = listener; }
+    public void nextTick() { selector.nextTick(); }
+    /** True while Auto Click has a target in reach. */
+    public boolean isAttacking() { return isEnabled() && attacking; }
 
     @Override protected void onDisable() { onWorldChange(); }
 
     @Override
     public void onWorldChange() {
         target = null;
-        killAura.selector().clear();
+        attacked = null;
+        attacking = false;
+        nextClick = 0;
+        selector.clear();
     }
 
     @Override
     public void tick(MinecraftClient client) {
         ClientPlayerEntity player = client.player;
+        attacking = false;
+        reportKill();
         // With Free Cam on, the view on screen is not the player's, so the player is left alone.
         if (client.currentScreen != null || !player.isAlive() || player.isSpectator() || FreeCam.active() != null) {
             target = null;
@@ -69,27 +101,76 @@ public final class Aimbot extends Module {
         if (target == null || !qualifies(client, target, minDot)) {
             target = null;
             double best = Double.MAX_VALUE;
-            for (LivingEntity living : killAura.selector().candidates(client)) {
-                if (!qualifies(client, living, minDot)) continue;
+            for (LivingEntity living : selector.candidates(client)) {
+                if (!inCone(client, living, minDot)) continue;
                 double score = switch (priority.get()) {
                     case 1 -> player.squaredDistanceTo(living);
                     case 2 -> living.getHealth();
                     default -> -Aim.alignment(player, living);
                 };
-                if (score < best) {
+                // The raycast is the costly check, so only a new best candidate gets one.
+                if (score < best && player.canSee(living)) {
                     best = score;
                     target = living;
                 }
             }
         }
-        if (target != null) Aim.turn(player, target, speed.get(), smoothing.get());
+        if (target == null) return;
+        if (rotate.get()) Aim.turn(player, target, speed.get(), smoothing.get());
+        if (autoClick.get()) click(client);
+    }
+
+    private boolean inCone(MinecraftClient client, LivingEntity entity, double minDot) {
+        ClientPlayerEntity player = client.player;
+        return selector.isValid(player, entity)
+                && player.squaredDistanceTo(entity) <= range.get() * range.get()
+                && Aim.alignment(player, entity) >= minDot;
     }
 
     private boolean qualifies(MinecraftClient client, LivingEntity entity, double minDot) {
+        return inCone(client, entity, minDot) && client.player.canSee(entity);
+    }
+
+    /**
+     * A normal attack on the current target, the same call a click makes. Nothing is held down and
+     * knockback, criticals and sprint are left to vanilla.
+     */
+    private void click(MinecraftClient client) {
         ClientPlayerEntity player = client.player;
-        return killAura.selector().isValid(player, entity)
-                && player.squaredDistanceTo(entity) <= range.get() * range.get()
-                && Aim.alignment(player, entity) >= minDot && player.canSee(entity);
+        // A held attack button, yours or Auto Mine's, always comes first.
+        if (!client.isWindowFocused() || player.isUsingItem() || client.options.attackKey.isPressed()) return;
+        // Spears attack through their own action, so a normal attack would only swing.
+        if (Registries.ITEM.getId(player.getMainHandStack().getItem()).getPath().endsWith("_spear")) return;
+        Box box = target.getBoundingBox();
+        Vec3d eye = player.getEyePos();
+        double x = eye.x - MathHelper.clamp(eye.x, box.minX, box.maxX);
+        double y = eye.y - MathHelper.clamp(eye.y, box.minY, box.maxY);
+        double z = eye.z - MathHelper.clamp(eye.z, box.minZ, box.maxZ);
+        double reach = player.getEntityInteractionRange();
+        if (x * x + y * y + z * z > reach * reach) return;
+        attacking = true;
+        long now = System.nanoTime();
+        if (now < nextClick) return;
+        boolean byCooldown = timing.get() == 0;
+        // Weak or ignored hits also give weak or no knockback, so wait for both.
+        if (byCooldown && (target.hurtTime > 0 || player.getAttackCooldownProgress(0.5f) < 1.0f)) return;
+        client.interactionManager.attackEntity(player, target);
+        player.swingHand(Hand.MAIN_HAND);
+        attacked = target;
+        double low = Math.min(minCps.get(), maxCps.get()), high = Math.max(minCps.get(), maxCps.get());
+        double cps = byCooldown || !random.get() || high <= low ? high
+                : ThreadLocalRandom.current().nextDouble(low, high);
+        nextClick = now + (long) (1_000_000_000L / cps);
+    }
+
+    private void reportKill() {
+        if (attacked == null) return;
+        if (attacked.getHealth() <= 0) {
+            if (onKill != null) onKill.accept(attacked.getName().getString());
+            attacked = null;
+        } else if (attacked.isRemoved()) {
+            attacked = null;
+        }
     }
 
     @Override

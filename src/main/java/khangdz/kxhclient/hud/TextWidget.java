@@ -9,6 +9,7 @@ import java.util.function.Function;
 public final class TextWidget extends HudWidget {
     private final Function<MinecraftClient, String> source;
     private String text = "";
+    private int textWidth;
     private long nextUpdate;
 
     public TextWidget(String id, String name, double x, double y, Function<MinecraftClient, String> source) {
@@ -20,12 +21,19 @@ public final class TextWidget extends HudWidget {
         long now = System.currentTimeMillis();
         if (now >= nextUpdate) {
             nextUpdate = now + 100;
-            text = source.apply(client);
+            String latest = source.apply(client);
+            if (!latest.equals(text) || textWidth == 0) {
+                text = latest;
+                textWidth = client.textRenderer.getWidth(latest);
+            }
         }
         return text;
     }
 
-    @Override public int width(MinecraftClient client) { return client.textRenderer.getWidth(text(client)) + 8; }
+    @Override public int width(MinecraftClient client) { 
+        text(client);
+        return textWidth + 8;
+    }
     @Override public int height(MinecraftClient client) { return 13; }
 
     @Override

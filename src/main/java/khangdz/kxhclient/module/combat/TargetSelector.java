@@ -15,7 +15,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One entity scan per tick, shared by Kill Aura and Aimbot. */
+/** One entity scan per tick, for Aimbot. */
 final class TargetSelector {
     private static final double SCAN_RANGE_SQUARED = 12 * 12;
 

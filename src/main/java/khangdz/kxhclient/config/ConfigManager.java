@@ -88,6 +88,7 @@ public final class ConfigManager {
     }
 
     private void apply(JsonObject root) {
+        moveRemovedSettings(root);
         JsonObject gui = child(root, "gui");
         try {
             if (gui.has("theme")) Theme.select(gui.get("theme").getAsString());
@@ -107,6 +108,26 @@ public final class ConfigManager {
             read(module.settings(), child(json, "settings"));
             JsonElement enabled = json.get("enabled");
             if (module.persistsEnabled() && enabled != null && enabled.isJsonPrimitive()) module.setEnabled(enabled.getAsBoolean());
+        }
+    }
+
+    /** Kill Aura's target filters and Auto Click's CPS are Aimbot settings since 1.2. */
+    private static void moveRemovedSettings(JsonObject root) {
+        JsonObject moduleJson = child(root, "modules");
+        JsonObject aimbot = child(moduleJson, "aimbot");
+        JsonObject settings = child(aimbot, "settings");
+        copy(child(child(moduleJson, "kill_aura"), "settings"), settings,
+                "hostiles", "passives", "players", "others", "ignore_named", "ignore_tamed");
+        copy(child(child(moduleJson, "auto_click"), "settings"), settings, "min_cps", "max_cps", "random");
+        if (settings.size() == 0) return;
+        aimbot.add("settings", settings);
+        moduleJson.add("aimbot", aimbot);
+        root.add("modules", moduleJson);
+    }
+
+    private static void copy(JsonObject from, JsonObject to, String... keys) {
+        for (String key : keys) {
+            if (from.has(key) && !to.has(key)) to.add(key, from.get(key));
         }
     }
 

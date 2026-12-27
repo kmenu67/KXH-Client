@@ -1,16 +1,16 @@
-# KXH Client 1.1.5 Fix
+# KXH Client 1.2
 
 Fabric client mod for Minecraft Java 1.21.11 (Java 21, Yarn mappings).
 
 Use it only in singleplayer or on servers that allow these features. Most public servers ban them.
 
 ## Build
-Push to GitHub; the `build` workflow uploads `kxh-client-1.1.5-fix.jar`.
+Push to GitHub; the `build` workflow uploads `kxh-client-1.2.jar`.
 Locally (JDK 21, Gradle 9.2.1): `gradle clean build`, output in `build/libs/`.
 
 ## Install (Zalith Launcher 2)
 1. Create a Fabric 1.21.11 instance (Loader 0.18.4 or newer).
-2. Put Fabric API and `kxh-client-1.1.5-fix.jar` in its `mods` folder.
+2. Put Fabric API and `kxh-client-1.2.jar` in its `mods` folder.
 3. Add an on-screen button mapped to **Right Shift** (rebindable in Controls).
 
 ## Controls
@@ -22,19 +22,15 @@ Locally (JDK 21, Gradle 9.2.1): `gradle clean build`, output in `build/libs/`.
 
 ## Modules
 - Player: Auto Totem, Auto Tool, Inventory Manager.
-- Combat: Aimbot (FOV circle), Kill Aura, Auto Weapon, Auto Crystal, Auto Click.
-- Visual: Xray Ores, Xray Blocks (also covers block/chest finding and storage ESP), Player ESP,
-  Entity ESP (hitboxes, tracers, item ESP), Nametags, Free Cam.
-- World: Auto Mine (holds the attack button).
+- Combat: Aimbot (with Auto Click), Auto Weapon, Auto Crystal.
+- Visual: Xray Ores, Xray Blocks, Player ESP, Entity ESP, Nametags, Free Cam.
+- World: Auto Mine.
 - Misc: Coordinates, FPS, Keystrokes, Language, Notifications, Friends, Profiles.
 
-Body rotation is drawn locally only. No anti-cheat bypass of any kind.
-
-## Config
-`config/kxhclient.json`. Old `iceclient.json` settings are imported on first start (or from Misc > Profiles).
+No anti-cheat bypass of any kind.
 
 ## Icon
 The icon appears where mod lists show mod icons. It does not change a launcher's instance icon.
 
 ## Verification status
-1.1.5 Fix has not been compiled or tested in game yet.
+1.2 has not been compiled or tested in game yet.

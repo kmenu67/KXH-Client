@@ -32,9 +32,10 @@ public final class AutoWeapon extends Module {
 
     @Override
     public void tick(MinecraftClient client) {
-        if (KxhClient.autoMineHolding() || client.currentScreen != null || client.player.isUsingItem() || KxhClient.totemHoldsHand() || !client.options.attackKey.isPressed()
-                || !(client.crosshairTarget instanceof EntityHitResult hit)
-                || !(hit.getEntity() instanceof LivingEntity)) {
+        boolean clicking = client.options.attackKey.isPressed()
+                && client.crosshairTarget instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity;
+        if (client.currentScreen != null || KxhClient.autoMineHolding() || client.player.isUsingItem()
+                || KxhClient.totemHoldsHand() || !clicking && !KxhClient.aimbotAttacking()) {
             if (++idle > 20) restore(client);
             return;
         }

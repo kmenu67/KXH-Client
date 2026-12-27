@@ -3,7 +3,6 @@ package khangdz.kxhclient.module;
 import khangdz.kxhclient.hud.KeystrokesWidget;
 import khangdz.kxhclient.hud.TextWidget;
 import khangdz.kxhclient.module.combat.Aimbot;
-import khangdz.kxhclient.module.combat.AutoClick;
 import khangdz.kxhclient.module.combat.AutoWeapon;
 import khangdz.kxhclient.module.misc.FriendsModule;
 import khangdz.kxhclient.module.misc.Notifications;
@@ -15,7 +14,6 @@ import khangdz.kxhclient.module.visual.EntityEsp;
 import khangdz.kxhclient.module.visual.Nametags;
 
 import khangdz.kxhclient.module.combat.AutoCrystal;
-import khangdz.kxhclient.module.combat.KillAura;
 import khangdz.kxhclient.module.misc.HudModule;
 import khangdz.kxhclient.module.misc.LanguageModule;
 import khangdz.kxhclient.module.player.AutoTotem;
@@ -37,13 +35,12 @@ import java.util.List;
 public final class ModuleManager {
     private static final Logger LOG = LoggerFactory.getLogger("KXH Client");
     private final AutoTotem autoTotem = new AutoTotem();
-    private final KillAura killAura = new KillAura();
-    private final Aimbot aimbot = new Aimbot(killAura);
+    private final Aimbot aimbot = new Aimbot();
     private final AutoMine autoMine = new AutoMine();
     private final AutoCrystal autoCrystal = new AutoCrystal();
     private final Notifications notifications = new Notifications();
     private final List<Module> modules = List.of(autoTotem, new AutoTool(), new InventoryManager(),
-            aimbot, killAura, new AutoWeapon(), new AutoClick(), autoMine, new EntityEsp(), new Nametags(), notifications,
+            aimbot, new AutoWeapon(), autoMine, new EntityEsp(), new Nametags(), notifications,
             new FriendsModule(), new Profiles(), autoCrystal, new OreXray(),
             new BlockXray(), new PlayerEsp(), new FreeCam(),
             new HudModule(new TextWidget("coordinates", "Coordinates", 1, 2, client -> client.player == null ? "XYZ: -" :
@@ -55,12 +52,13 @@ public final class ModuleManager {
     private Object lastWorld;
 
     public ModuleManager() {
-        killAura.setAimbot(aimbot);
-        killAura.setKillListener(notifications::killed);
+        aimbot.setKillListener(notifications::killed);
         for (Module m : modules) {
             if (m != notifications) m.listen(changed -> notifications.module(changed.name, changed.isEnabled()));
         }
     }
+
+    public boolean aimbotAttacking() { return aimbot.isAttacking(); }
 
     public boolean autoMineHolding() { return autoMine.isHolding(); }
 
@@ -106,7 +104,7 @@ public final class ModuleManager {
             for (Module m : modules) m.onWorldChange();
         }
         if (client.world == null || client.player == null || client.interactionManager == null) return;
-        killAura.nextTick();
+        aimbot.nextTick();
         for (Module m : modules) {
             if (!m.isEnabled()) continue;
             try {

@@ -17,13 +17,6 @@ final class Aim {
         return player.getRotationVec(1.0f).dotProduct(to);
     }
 
-    static boolean isLookingAt(ClientPlayerEntity player, LivingEntity target, double reach) {
-        Vec3d eye = player.getEyePos();
-        Vec3d look = player.getRotationVec(1.0f);
-        Vec3d end = eye.add(look.x * (reach + 1), look.y * (reach + 1), look.z * (reach + 1));
-        return target.getBoundingBox().raycast(eye, end).isPresent();
-    }
-
     static void turn(ClientPlayerEntity player, LivingEntity target, double speed, double smoothing) {
         Vec3d to = target.getBoundingBox().getCenter().subtract(player.getEyePos());
         float yaw = (float) Math.toDegrees(Math.atan2(to.z, to.x)) - 90;

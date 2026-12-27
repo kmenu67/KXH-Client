@@ -28,6 +28,8 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Map;
 
 public final class AutoCrystal extends Module {
@@ -40,6 +42,7 @@ public final class AutoCrystal extends Module {
     private final NumberSetting delay = add(new NumberSetting("delay", "Delay (ticks)", 0, 0, 10, 1));
     private final BoolSetting swapBack = add(new BoolSetting("swap_back", "Swap back", true));
 
+    private final BoolSetting ownBase = add(new BoolSetting("own_base", "Always place own Obsidian", true));
     private final BoolSetting debug = add(new BoolSetting("debug", "Debug messages", false));
 
     /** WAIT_BASE: Obsidian sent, not yet answered. WAIT_CRYSTAL: crystal sent, not yet spawned. */
@@ -48,6 +51,8 @@ public final class AutoCrystal extends Module {
     private final Map<Integer, Long> attacked = new HashMap<>();
     /** Positions that just failed, kept only briefly and dropped when the target changes. */
     private final Map<BlockPos, Long> blocked = new HashMap<>();
+    /** Obsidian the server confirmed as ours, for the current target only. */
+    private final Set<BlockPos> own = new HashSet<>();
     private Phase phase = Phase.IDLE;
     private BlockPos pending;
     private long pendingDeadline;
@@ -78,6 +83,7 @@ public final class AutoCrystal extends Module {
 
     private void reset() {
         blocked.clear();
+        own.clear();
         pending = null;
         phase = Phase.IDLE;
     }
@@ -158,6 +164,7 @@ public final class AutoCrystal extends Module {
         } else if (!canHoldCrystal(client, target, base)) {
             fail(client, "Position no longer valid", BLOCKED_TICKS);
         } else {
+            own.add(base);
             report(client, "Obsidian confirmed", base);
             int crystalSlot = findHotbar(client.player.getInventory(), Items.END_CRYSTAL);
             int previous = client.player.getInventory().getSelectedSlot();
@@ -179,12 +186,12 @@ public final class AutoCrystal extends Module {
         Vec3d eye = client.player.getEyePos();
         double reach = client.player.getBlockInteractionRange();
         double attackReach = client.player.getEntityInteractionRange();
-        return eye.squaredDistanceTo(Vec3d.ofCenter(base)) <= reach * reach
+        return client.world.getBlockState(above).isAir() // cheapest and most often false
+                && eye.squaredDistanceTo(Vec3d.ofCenter(base)) <= reach * reach
                 // A crystal that cannot be attacked from here would just stay and block the spot.
                 && distanceSquared(eye, new Box(above.getX() - 0.5, above.getY(), above.getZ() - 0.5,
                         above.getX() + 1.5, above.getY() + 2, above.getZ() + 1.5)) <= attackReach * attackReach
                 && target.squaredDistanceTo(above.getX() + 0.5, above.getY(), above.getZ() + 0.5) <= 12
-                && client.world.getBlockState(above).isAir()
                 && client.world.getOtherEntities(null, new Box(above.getX(), above.getY(), above.getZ(),
                         above.getX() + 1, above.getY() + 2, above.getZ() + 1)).isEmpty();
     }
@@ -249,7 +256,9 @@ public final class AutoCrystal extends Module {
                     if (score >= bestScore || !canHoldCrystal(client, target, base)) continue;
                     BlockState state = client.world.getBlockState(base);
                     Direction support = null;
-                    if (!state.isOf(Blocks.OBSIDIAN) && !state.isOf(Blocks.BEDROCK)) {
+                    boolean solid = state.isOf(Blocks.OBSIDIAN) || state.isOf(Blocks.BEDROCK);
+                    if (solid && ownBase.get() && !own.contains(base)) continue; // not placed by us
+                    if (!solid) {
                         if (!hasObsidian) continue;
                         score += 1; // prefer a base that already exists
                         if (score >= bestScore || !state.isReplaceable()) continue;

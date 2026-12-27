@@ -25,7 +25,6 @@ import net.minecraft.world.chunk.ChunkSection;
 import net.minecraft.world.chunk.WorldChunk;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -169,9 +168,8 @@ public abstract class BlockHighlighter extends Module {
     @Override
     public void tick(MinecraftClient client) {
         ticks++;
-        boolean[] states = new boolean[filters.size()];
-        for (int i = 0; i < states.length; i++) states[i] = filters.get(i).setting().get();
-        int current = Arrays.hashCode(states);
+        int current = 1;
+        for (Filter f : filters) current = 31 * current + (f.setting().get() ? 1 : 2);
         int wanted = distance.intValue();
         ChunkPos center = client.player.getChunkPos();
         boolean moved = center.x != centerX || center.z != centerZ;
