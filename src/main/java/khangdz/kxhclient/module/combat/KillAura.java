@@ -6,9 +6,7 @@ import khangdz.kxhclient.module.Module;
 import khangdz.kxhclient.setting.BoolSetting;
 import khangdz.kxhclient.setting.CycleSetting;
 import khangdz.kxhclient.setting.NumberSetting;
-import khangdz.kxhclient.util.Lang;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerInventory;
@@ -32,7 +30,7 @@ public final class KillAura extends Module {
     private static final int ROTATE_CAMERA = 2;
     private static final int PENALTY_TICKS = 40;
     private static final int SWAP_BACK_TICKS = 10;
-    private static final float BODY_TURN_SPEED = 0.6f;
+    private static final float BODY_EASING = 0.6f;
 
     // Targets
     private final BoolSetting hostiles = add(new BoolSetting("hostiles", "Hostile mobs", true));
@@ -66,11 +64,10 @@ public final class KillAura extends Module {
     private final BoolSetting tridents = add(new BoolSetting("tridents", "Tridents", false));
     private final BoolSetting autoSwitch = add(new BoolSetting("auto_switch", "Auto switch", false));
     private final BoolSetting swapBack = add(new BoolSetting("swap_back", "Swap back", true));
-    // Rotation and display
-    private final CycleSetting rotation = add(new CycleSetting("rotation", "Rotation", ROTATE_BODY,
-            "None", "Body (local)", "Camera"));
+    // Rotation
+    private final CycleSetting rotation = add(new CycleSetting("rotation", "Rotation Mode", ROTATE_BODY,
+            "Disabled", "Body (only you)", "Camera Rotation"));
     private final NumberSetting turnSpeed = add(new NumberSetting("turn_speed", "Turn speed", 45, 5, 90, 1));
-    private final BoolSetting targetHud = add(new BoolSetting("show_target", "Target HUD", false));
 
     private final TargetSelector selector =
             new TargetSelector(hostiles, passives, players, others, ignoreNamed, ignoreTamed);
@@ -84,10 +81,8 @@ public final class KillAura extends Module {
     private long ticks;
     private long nextAttack;
     private int currentId = -1;
-    private LivingEntity shown;
     private LivingEntity pending;
     private long pendingDeadline;
-    private String result = "";
     private int previousSlot = -1;
     private int switchedSlot = -1;
     private int idleTicks;
@@ -121,12 +116,10 @@ public final class KillAura extends Module {
         targets.clear();
         lastHit.clear();
         penalized.clear();
-        shown = null;
         pending = null;
         currentId = -1;
         previousSlot = -1;
         switchedSlot = -1;
-        result = "";
         turning = false; // vanilla takes the model back on its next tick
     }
 
@@ -135,10 +128,9 @@ public final class KillAura extends Module {
         ticks++;
         ClientPlayerEntity player = client.player;
         confirm(client);
-        shown = null;
         if (client.currentScreen != null || !player.isAlive() || player.isSpectator()
                 || pauseOnUse.get() && player.isUsingItem()
-                || onlyClick.get() && !client.options.attackKey.isPressed()) {
+                || onlyClick.get() && (!client.options.attackKey.isPressed() || KxhClient.autoMineHolding())) {
             turning = false;
             return;
         }
@@ -152,7 +144,6 @@ public final class KillAura extends Module {
         }
         idleTicks = 0;
         LivingEntity target = targets.getFirst();
-        shown = target;
         if (target.getId() != currentId) {
             if (currentId != -1) nextAttack = Math.max(nextAttack, ticks + switchDelay.intValue());
             currentId = target.getId();
@@ -279,10 +270,8 @@ public final class KillAura extends Module {
         boolean damaged = pending.hurtTime > 0 || pending.getHealth() <= 0;
         if (!damaged && !pending.isRemoved() && ticks < pendingDeadline) return;
         if (damaged) {
-            result = "damaged";
             if (pending.getHealth() <= 0 && onKill != null) onKill.accept(pending.getName().getString());
         } else if (!pending.isRemoved()) {
-            result = "no damage";
             penalized.put(pending.getId(), ticks + PENALTY_TICKS);
         }
         pending = null;
@@ -298,7 +287,8 @@ public final class KillAura extends Module {
                     target.getX() - player.getX())) - 90.0);
         }
         float previous = bodyYaw;
-        bodyYaw = MathHelper.lerpAngleDegrees(BODY_TURN_SPEED, bodyYaw, goal);
+        float max = (float) turnSpeed.get();
+        bodyYaw += MathHelper.clamp(MathHelper.wrapDegrees(goal - bodyYaw) * BODY_EASING, -max, max);
         player.lastBodyYaw = previous;
         player.bodyYaw = bodyYaw;
         player.lastHeadYaw = previous;
@@ -306,15 +296,4 @@ public final class KillAura extends Module {
         turning = target != null || Math.abs(MathHelper.wrapDegrees(goal - bodyYaw)) > 2;
     }
 
-    @Override
-    public void render(MinecraftClient client, DrawContext context, float tickDelta) {
-        if (!targetHud.get() || shown == null || client.currentScreen != null) return;
-        String text = shown.getName().getString() + "  " + (int) Math.ceil(shown.getHealth()) + " HP  "
-                + Math.round(Math.sqrt(client.player.squaredDistanceTo(shown)) * 10) / 10.0 + "m"
-                + (result.isEmpty() ? "" : "  (" + Lang.t(result) + ")");
-        int width = client.textRenderer.getWidth(text) + 8;
-        int x = (context.getScaledWindowWidth() - width) / 2, y = context.getScaledWindowHeight() / 2 + 16;
-        context.fill(x, y, x + width, y + 13, 0x90000000);
-        context.drawText(client.textRenderer, text, x + 4, y + 3, 0xFFFFFFFF, true);
-    }
 }

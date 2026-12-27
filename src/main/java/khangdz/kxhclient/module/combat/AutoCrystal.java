@@ -126,6 +126,7 @@ public final class AutoCrystal extends Module {
                 client.interactionManager.attackEntity(player, entity);
                 player.swingHand(Hand.MAIN_HAND);
                 attacked.put(entity.getId(), ticks);
+                if (pending != null && entity.getBlockPos().equals(pending.up())) pending = null;
                 cooldown = delay.intValue();
             }
             return true;

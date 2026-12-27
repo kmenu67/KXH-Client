@@ -6,6 +6,7 @@ import khangdz.kxhclient.gui.components.SettingsPanel;
 import khangdz.kxhclient.gui.components.Theme;
 import khangdz.kxhclient.module.Category;
 import khangdz.kxhclient.module.Module;
+import khangdz.kxhclient.module.misc.FriendsModule;
 import khangdz.kxhclient.module.ModuleManager;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.Click;
@@ -105,7 +106,9 @@ public final class ClickGuiScreen extends Screen {
     private void select(Module module) {
         if (settings != null) settings.commit();
         selected = module;
-        settings = module == null ? null : new SettingsPanel(textRenderer,
+        settings = module == null ? null : module instanceof FriendsModule
+                ? SettingsPanel.searchable(textRenderer, module::settings, config::markDirty)
+                : new SettingsPanel(textRenderer,
                 module.toggleable() ? module.settings()
                         : module.settings().stream().filter(s -> s != module.key()).toList(), config::markDirty);
     }

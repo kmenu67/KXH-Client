@@ -8,7 +8,7 @@ import khangdz.kxhclient.module.combat.AutoWeapon;
 import khangdz.kxhclient.module.misc.FriendsModule;
 import khangdz.kxhclient.module.misc.Notifications;
 import khangdz.kxhclient.module.misc.Profiles;
-import khangdz.kxhclient.module.player.AutoEat;
+import khangdz.kxhclient.module.world.AutoMine;
 import khangdz.kxhclient.module.player.AutoTool;
 import khangdz.kxhclient.module.player.InventoryManager;
 import khangdz.kxhclient.module.visual.EntityEsp;
@@ -39,10 +39,11 @@ public final class ModuleManager {
     private final AutoTotem autoTotem = new AutoTotem();
     private final KillAura killAura = new KillAura();
     private final Aimbot aimbot = new Aimbot(killAura);
+    private final AutoMine autoMine = new AutoMine();
     private final AutoCrystal autoCrystal = new AutoCrystal();
     private final Notifications notifications = new Notifications();
-    private final List<Module> modules = List.of(autoTotem, new AutoTool(), new AutoEat(), new InventoryManager(),
-            aimbot, killAura, new AutoWeapon(), new AutoClick(), new EntityEsp(), new Nametags(), notifications,
+    private final List<Module> modules = List.of(autoTotem, new AutoTool(), new InventoryManager(),
+            aimbot, killAura, new AutoWeapon(), new AutoClick(), autoMine, new EntityEsp(), new Nametags(), notifications,
             new FriendsModule(), new Profiles(), autoCrystal, new OreXray(),
             new BlockXray(), new PlayerEsp(), new FreeCam(),
             new HudModule(new TextWidget("coordinates", "Coordinates", 1, 2, client -> client.player == null ? "XYZ: -" :
@@ -60,6 +61,8 @@ public final class ModuleManager {
             if (m != notifications) m.listen(changed -> notifications.module(changed.name, changed.isEnabled()));
         }
     }
+
+    public boolean autoMineHolding() { return autoMine.isHolding(); }
 
     public void onEntitySpawn(Entity entity) { autoCrystal.onEntitySpawn(entity); }
 

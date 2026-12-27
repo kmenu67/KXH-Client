@@ -15,6 +15,6 @@ jobs:
       - run: gradle clean build --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: kxh-client-1.1.4-hotfix
-          path: build/libs/kxh-client-1.1.4-hotfix.jar
+          name: kxh-client-1.1.5
+          path: build/libs/kxh-client-1.1.5.jar
           if-no-files-found: error

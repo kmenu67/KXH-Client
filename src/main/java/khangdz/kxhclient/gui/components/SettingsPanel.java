@@ -16,6 +16,8 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Supplier;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
 
@@ -89,10 +91,57 @@ public final class SettingsPanel {
     private Slider editing;
     private KeySetting listening;
 
+    private static final int SEARCH_HEIGHT = 18;
+    private Supplier<List<Setting>> source;
+    private List<Setting> entries = List.of();
+    private String query = "";
+    private boolean searching;
+    private int searchY;
+    private long nextRefresh;
+
     public SettingsPanel(TextRenderer font, List<Setting> settings, Runnable onChange) {
         this.font = font;
         this.onChange = onChange;
         for (Setting s : settings) addRows(s);
+    }
+
+    /** A panel over a changing list, with a search box on top. */
+    public static SettingsPanel searchable(TextRenderer font, Supplier<List<Setting>> source, Runnable onChange) {
+        SettingsPanel panel = new SettingsPanel(font, List.of(), onChange);
+        panel.source = source;
+        panel.refresh();
+        return panel;
+    }
+
+    private void refresh() {
+        nextRefresh = System.currentTimeMillis() + 500;
+        List<Setting> latest = source.get();
+        if (sameNames(latest, entries)) return;
+        entries = latest;
+        filter();
+    }
+
+    private static boolean sameNames(List<Setting> a, List<Setting> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.get(i).name.equals(b.get(i).name)) return false;
+        }
+        return true;
+    }
+
+    private void filter() {
+        rows.clear();
+        String wanted = query.toLowerCase(Locale.ROOT);
+        // Friends first, then everyone else.
+        for (int pass = 0; pass < 2; pass++) {
+            for (Setting s : entries) {
+                if (s instanceof BoolSetting bool && bool.get() == (pass == 0)
+                        && s.name.toLowerCase(Locale.ROOT).contains(wanted)) {
+                    addRows(s);
+                }
+            }
+        }
+        clampScroll();
     }
 
     private void addRows(Setting setting) {
@@ -133,7 +182,8 @@ public final class SettingsPanel {
         } else if (setting instanceof BoolSetting bool) {
             rows.add(new Row(18) {
                 @Override void render(DrawContext c, TextRenderer f, int x, int y, int w) {
-                    c.drawText(f, f.trimToWidth(Lang.t(bool.name), w - 30), x + 4, y + 5, Theme.WHITE, false);
+                    c.drawText(f, f.trimToWidth(Lang.t(bool.name), w - 30), x + 4, y + 5,
+                            source != null && bool.get() ? 0xFF40FF70 : Theme.WHITE, false);
                     c.fill(x + w - 24, y + 3, x + w - 2, y + 15, bool.get() ? Theme.ACCENT : Theme.ROW);
                     int knob = bool.get() ? x + w - 13 : x + w - 23;
                     c.fill(knob, y + 4, knob + 10, y + 14, Theme.WHITE);
@@ -177,9 +227,11 @@ public final class SettingsPanel {
 
     public void setBounds(int x, int y, int width, int height) {
         this.x = x;
-        this.y = y;
         this.width = width;
-        this.height = height;
+        searchY = y;
+        int header = source == null ? 0 : SEARCH_HEIGHT;
+        this.y = y + header;
+        this.height = height - header;
         clampScroll();
     }
 
@@ -190,6 +242,14 @@ public final class SettingsPanel {
     }
 
     public void render(DrawContext context) {
+        if (source != null) {
+            if (System.currentTimeMillis() >= nextRefresh) refresh();
+            context.fill(x + 2, searchY, x + width - 2, searchY + SEARCH_HEIGHT - 2,
+                    searching ? Theme.ACCENT_DARK : Theme.ROW);
+            String text = query.isEmpty() && !searching ? Lang.t("Search players...") : query + (searching ? "_" : "");
+            context.drawText(font, font.trimToWidth(text, width - 12), x + 6, searchY + 4,
+                    query.isEmpty() ? Theme.MUTED : Theme.WHITE, false);
+        }
         context.enableScissor(x, y, x + width, y + height);
         int rowY = y - (int) scroll;
         for (Row row : rows) {
@@ -219,6 +279,10 @@ public final class SettingsPanel {
 
     public boolean press(double mx, double my) {
         commit();
+        if (source != null && mx >= x && mx < x + width && my >= searchY && my < searchY + SEARCH_HEIGHT) {
+            searching = true;
+            return true;
+        }
         if (mx < x || mx >= x + width || my < y || my >= y + height) return false;
         pressed = true;
         scrolling = false;
@@ -266,7 +330,7 @@ public final class SettingsPanel {
         clampScroll();
     }
 
-    public boolean isEditing() { return editing != null || listening != null; }
+    public boolean isEditing() { return editing != null || listening != null || searching; }
 
     private void bind(int key) {
         listening.set(key);
@@ -275,6 +339,14 @@ public final class SettingsPanel {
     }
 
     public void type(String text) {
+        if (searching) {
+            if (query.length() + text.length() <= 16) {
+                query += text;
+                scroll = 0;
+                filter();
+            }
+            return;
+        }
         if (listening != null && text.length() == 1 && Character.isLetterOrDigit(text.charAt(0))
                 && text.charAt(0) < 128) {
             bind(Character.toUpperCase(text.charAt(0))); // GLFW codes for A-Z and 0-9 match ASCII
@@ -288,6 +360,15 @@ public final class SettingsPanel {
     }
 
     public void editKey(int key) {
+        if (searching) {
+            if (key == GLFW.GLFW_KEY_BACKSPACE && !query.isEmpty()) {
+                query = query.substring(0, query.length() - 1);
+                filter();
+            } else if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                searching = false;
+            }
+            return;
+        }
         if (listening != null) {
             boolean clear = key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_DELETE
                     || key == GLFW.GLFW_KEY_BACKSPACE;
@@ -307,6 +388,7 @@ public final class SettingsPanel {
 
     public void commit() {
         listening = null;
+        searching = false;
         if (editing == null) return;
         try {
             editing.set.accept(Double.parseDouble(editing.typed));

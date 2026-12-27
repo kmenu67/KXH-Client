@@ -79,7 +79,9 @@ public final class AutoTotem extends Module {
 
     /** The server has just consumed a totem, so it has applied everything sent before it. */
     public void onTotemPop(MinecraftClient client) {
-        if (!isEnabled()) return;
+        if (!isEnabled() || client.player == null) return;
+        // Vanilla uses the main hand first; that pop does not prove the offhand swap has arrived.
+        if (client.player.getMainHandStack().isOf(Items.TOTEM_OF_UNDYING)) return;
         lockedUntil = 0;
         wait = delay.intValue();
     }

@@ -1,5 +1,6 @@
 package khangdz.kxhclient.module.combat;
 
+import khangdz.kxhclient.KxhClient;
 import khangdz.kxhclient.module.Category;
 import khangdz.kxhclient.module.Module;
 import khangdz.kxhclient.setting.BoolSetting;
@@ -29,7 +30,7 @@ public final class AutoClick extends Module {
 
     @Override
     public void tick(MinecraftClient client) {
-        if (client.currentScreen != null || !client.isWindowFocused() || client.player.isSpectator()
+        if (KxhClient.autoMineHolding() || client.currentScreen != null || !client.isWindowFocused() || client.player.isSpectator()
                 || !client.player.isAlive() || client.player.isUsingItem()) {
             nextClick = 0;
             return;
