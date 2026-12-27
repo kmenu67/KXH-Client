@@ -4,6 +4,7 @@ import khangdz.kxhclient.module.Category;
 import khangdz.kxhclient.module.Module;
 import khangdz.kxhclient.setting.BoolSetting;
 import khangdz.kxhclient.setting.NumberSetting;
+import khangdz.kxhclient.util.Lang;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
@@ -11,6 +12,7 @@ import net.minecraft.item.Items;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.text.Text;
 
 /**
  * One swap at a time. The client shows a swap at once, long before the server has applied it, so a
@@ -27,7 +29,11 @@ public final class AutoTotem extends Module {
     private final NumberSetting backupHealth =
             add(new NumberSetting("hand_health", "Main hand at health", 12, 1, 20, 1));
 
+    private final BoolSetting messages = add(new BoolSetting("messages", "Status messages", false));
+
     private long ticks;
+    private boolean unconfirmed;
+    private boolean warnedEmpty;
     private long lockedUntil;
     private int wait;
     private int previousSlot = -1;
@@ -59,6 +65,8 @@ public final class AutoTotem extends Module {
         lockedUntil = 0;
         previousSlot = -1;
         holding = false;
+        unconfirmed = false;
+        warnedEmpty = false;
         owner = null;
     }
 
@@ -70,6 +78,7 @@ public final class AutoTotem extends Module {
             owner = client.player;
         }
         keepBackup(client.player);
+        verify(client);
         if (wait > 0) {
             wait--;
             return;
@@ -83,6 +92,7 @@ public final class AutoTotem extends Module {
         // Vanilla uses the main hand first; that pop does not prove the offhand swap has arrived.
         if (client.player.getMainHandStack().isOf(Items.TOTEM_OF_UNDYING)) return;
         lockedUntil = 0;
+        unconfirmed = false;
         wait = delay.intValue();
     }
 
@@ -106,9 +116,31 @@ public final class AutoTotem extends Module {
             source = slot;
             if (!holding || slot.getIndex() != selected) break; // leave the backup totem in hand if possible
         }
-        if (source == null) return;
+        if (source == null) {
+            if (!warnedEmpty) say(client, "No Totem left");
+            warnedEmpty = true;
+            return;
+        }
+        warnedEmpty = false;
+        unconfirmed = true;
+        say(client, "Totem swap sent");
         lockedUntil = ticks + roundTripTicks(client);
         client.interactionManager.clickSlot(handler.syncId, source.id, OFFHAND_BUTTON, SlotActionType.SWAP, player);
+    }
+
+    /**
+     * The server sends nothing back for an accepted swap, only a correction for a rejected one.
+     * So the offhand counts as synced once a round trip has passed and it still holds a totem.
+     */
+    private void verify(MinecraftClient client) {
+        if (!unconfirmed || ticks < lockedUntil) return;
+        unconfirmed = false;
+        say(client, client.player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)
+                ? "Offhand synced" : "Swap was corrected, retrying");
+    }
+
+    private void say(MinecraftClient client, String text) {
+        if (messages.get()) client.inGameHud.setOverlayMessage(Text.literal(Lang.t(text)), false);
     }
 
     private static int roundTripTicks(MinecraftClient client) {

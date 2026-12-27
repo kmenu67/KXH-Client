@@ -92,6 +92,7 @@ public final class SettingsPanel {
     private KeySetting listening;
 
     private static final int SEARCH_HEIGHT = 18;
+    private static final int REFRESH_WIDTH = 50;
     private Supplier<List<Setting>> source;
     private List<Setting> entries = List.of();
     private String query = "";
@@ -244,10 +245,14 @@ public final class SettingsPanel {
     public void render(DrawContext context) {
         if (source != null) {
             if (System.currentTimeMillis() >= nextRefresh) refresh();
-            context.fill(x + 2, searchY, x + width - 2, searchY + SEARCH_HEIGHT - 2,
+            context.fill(x + width - REFRESH_WIDTH, searchY, x + width - 2, searchY + SEARCH_HEIGHT - 2, Theme.ACCENT);
+            String refreshLabel = Lang.t("Refresh");
+            context.drawText(font, refreshLabel, x + width - 2 - (REFRESH_WIDTH - 2 + font.getWidth(refreshLabel)) / 2,
+                    searchY + 4, Theme.WHITE, false);
+            context.fill(x + 2, searchY, x + width - REFRESH_WIDTH - 2, searchY + SEARCH_HEIGHT - 2,
                     searching ? Theme.ACCENT_DARK : Theme.ROW);
             String text = query.isEmpty() && !searching ? Lang.t("Search players...") : query + (searching ? "_" : "");
-            context.drawText(font, font.trimToWidth(text, width - 12), x + 6, searchY + 4,
+            context.drawText(font, font.trimToWidth(text, width - REFRESH_WIDTH - 12), x + 6, searchY + 4,
                     query.isEmpty() ? Theme.MUTED : Theme.WHITE, false);
         }
         context.enableScissor(x, y, x + width, y + height);
@@ -280,7 +285,13 @@ public final class SettingsPanel {
     public boolean press(double mx, double my) {
         commit();
         if (source != null && mx >= x && mx < x + width && my >= searchY && my < searchY + SEARCH_HEIGHT) {
-            searching = true;
+            if (mx >= x + width - REFRESH_WIDTH) {
+                entries = source.get(); // reads the connection's player list again
+                nextRefresh = System.currentTimeMillis() + 500;
+                filter();
+            } else {
+                searching = true;
+            }
             return true;
         }
         if (mx < x || mx >= x + width || my < y || my >= y + height) return false;

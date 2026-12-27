@@ -1,16 +1,16 @@
-# KXH Client 1.1.5
+# KXH Client 1.1.5 Fix
 
 Fabric client mod for Minecraft Java 1.21.11 (Java 21, Yarn mappings).
 
 Use it only in singleplayer or on servers that allow these features. Most public servers ban them.
 
 ## Build
-Push to GitHub; the `build` workflow uploads `kxh-client-1.1.5.jar`.
+Push to GitHub; the `build` workflow uploads `kxh-client-1.1.5-fix.jar`.
 Locally (JDK 21, Gradle 9.2.1): `gradle clean build`, output in `build/libs/`.
 
 ## Install (Zalith Launcher 2)
 1. Create a Fabric 1.21.11 instance (Loader 0.18.4 or newer).
-2. Put Fabric API and `kxh-client-1.1.5.jar` in its `mods` folder.
+2. Put Fabric API and `kxh-client-1.1.5-fix.jar` in its `mods` folder.
 3. Add an on-screen button mapped to **Right Shift** (rebindable in Controls).
 
 ## Controls
@@ -37,4 +37,4 @@ Body rotation is drawn locally only. No anti-cheat bypass of any kind.
 The icon appears where mod lists show mod icons. It does not change a launcher's instance icon.
 
 ## Verification status
-1.1.5 has not been compiled or tested in game yet.
+1.1.5 Fix has not been compiled or tested in game yet.

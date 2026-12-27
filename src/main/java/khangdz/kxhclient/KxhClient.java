@@ -54,6 +54,10 @@ public final class KxhClient implements ClientModInitializer {
         if (activeModules != null) activeModules.onBlockChanged(pos, state);
     }
 
+    public static void onActionAcknowledged(int sequence) {
+        if (activeModules != null) activeModules.onActionAcknowledged(sequence);
+    }
+
     public static void onTotemPop() {
         if (activeModules != null) {
             activeModules.autoTotem().onTotemPop(net.minecraft.client.MinecraftClient.getInstance());

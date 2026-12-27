@@ -31,20 +31,31 @@ import java.util.Map;
 public final class AutoCrystal extends Module {
     private static final int RETRY_TICKS = 5;
     private static final int BLOCKED_TICKS = 20;
+    private static final int REFUSED_TICKS = 60;
 
     private final NumberSetting targetRange = add(new NumberSetting("range", "Target range", 6, 2, 12, 0.5));
     private final NumberSetting minHealth = add(new NumberSetting("min_health", "Stop below health", 8, 0, 20, 1));
     private final NumberSetting delay = add(new NumberSetting("delay", "Delay (ticks)", 0, 0, 10, 1));
     private final BoolSetting swapBack = add(new BoolSetting("swap_back", "Swap back", true));
 
+    private final BoolSetting debug = add(new BoolSetting("debug", "Debug messages", false));
+
+    /** WAIT_BASE: Obsidian sent, not yet answered. WAIT_CRYSTAL: crystal sent, not yet spawned. */
+    private enum Phase { IDLE, WAIT_BASE, WAIT_CRYSTAL }
+
     private final Map<Integer, Long> attacked = new HashMap<>();
-    /** Positions that just failed, kept only briefly. */
+    /** Positions that just failed, kept only briefly and dropped when the target changes. */
     private final Map<BlockPos, Long> blocked = new HashMap<>();
+    private Phase phase = Phase.IDLE;
     private BlockPos pending;
     private long pendingDeadline;
+    private int sequence;
+    private int acknowledged = -1;
     private long ticks;
     private int cooldown;
     private PlayerEntity current;
+    private int targetId = -1;
+    private String status = "";
 
     public AutoCrystal() {
         super("auto_crystal", "Auto Crystal", "Uses Obsidian and End Crystal from your hotbar", Category.COMBAT);
@@ -56,27 +67,59 @@ public final class AutoCrystal extends Module {
     @Override
     public void onWorldChange() {
         attacked.clear();
-        blocked.clear();
-        pending = null;
+        reset();
+        acknowledged = -1; // sequence numbers start again in a new world
         current = null;
+        targetId = -1;
         cooldown = 0;
     }
 
-    /** Sees a crystal the moment the server spawns it, even if it is destroyed in the same tick. */
+    private void reset() {
+        blocked.clear();
+        pending = null;
+        phase = Phase.IDLE;
+    }
+
+    /** The server has processed every action up to this number and its block states are applied. */
+    public void onActionAcknowledged(int value) {
+        acknowledged = Math.max(acknowledged, value);
+    }
+
     public void onEntitySpawn(Entity entity) {
         if (pending != null && entity instanceof EndCrystalEntity && entity.getBlockPos().equals(pending.up())) {
-            pending = null;
+            finish();
         }
+    }
+
+    private void finish() {
+        pending = null;
+        phase = Phase.IDLE;
+    }
+
+    private void fail(MinecraftClient client, String reason, int blockTicks) {
+        blocked.put(pending, ticks + blockTicks);
+        report(client, reason, pending);
+        finish();
+    }
+
+    private void report(MinecraftClient client, String reason, BlockPos pos) {
+        if (!debug.get() || reason.equals(status)) return;
+        status = reason;
+        String detail = (current == null ? "" : " | " + current.getName().getString()
+                + " " + current.getBlockPos().toShortString())
+                + (pos == null ? "" : " | " + pos.toShortString() + " "
+                + client.world.getBlockState(pos).getBlock().getName().getString())
+                + " | slot " + (client.player.getInventory().getSelectedSlot() + 1);
+        client.inGameHud.setOverlayMessage(Text.literal(Lang.t(reason) + detail), false);
     }
 
     @Override
     public void tick(MinecraftClient client) {
         ticks++;
         ClientPlayerEntity player = client.player;
-        // Resolved before any early return, so pausing never turns a success into a failure.
+        // Timeouts are handled before any early return.
         if (pending != null && ticks >= pendingDeadline) {
-            blocked.put(pending, ticks + BLOCKED_TICKS);
-            pending = null;
+            fail(client, phase == Phase.WAIT_BASE ? "No answer from server" : "Crystal did not appear", BLOCKED_TICKS);
         }
         if (client.currentScreen != null || !player.isAlive() || player.isSpectator() || player.isUsingItem()) return;
         if (!player.canModifyBlocks()) return; // adventure mode
@@ -87,13 +130,61 @@ public final class AutoCrystal extends Module {
             return;
         }
         if (player.getHealth() + player.getAbsorptionAmount() < minHealth.get()) return;
+        current = findTarget(client);
+        if (current == null) return;
+        if (current.getId() != targetId) { // nothing from the last opponent carries over
+            targetId = current.getId();
+            reset();
+            report(client, "New target", null);
+        }
+        if (phase == Phase.WAIT_BASE && acknowledged >= sequence) {
+            confirmBase(client, current);
+            return;
+        }
         if (cooldown > 0) {
             cooldown--;
             return;
         }
-        current = findTarget(client);
-        if (current == null) return;
-        if (!detonate(client, current) && pending == null) place(client, current);
+        if (!detonate(client, current) && phase == Phase.IDLE) place(client, current);
+    }
+
+    /** The server answered, so the world now shows whether the Obsidian really exists. */
+    private void confirmBase(MinecraftClient client, PlayerEntity target) {
+        BlockPos base = pending;
+        if (!client.world.getBlockState(base).isOf(Blocks.OBSIDIAN)) {
+            fail(client, "Server refused the Obsidian", REFUSED_TICKS);
+        } else if (!canHoldCrystal(client, target, base)) {
+            fail(client, "Position no longer valid", BLOCKED_TICKS);
+        } else {
+            report(client, "Obsidian confirmed", base);
+            int crystalSlot = findHotbar(client.player.getInventory(), Items.END_CRYSTAL);
+            int previous = client.player.getInventory().getSelectedSlot();
+            client.player.getInventory().setSelectedSlot(crystalSlot);
+            placeCrystal(client, base);
+            if (swapBack.get()) client.player.getInventory().setSelectedSlot(previous);
+        }
+    }
+
+    private void placeCrystal(MinecraftClient client, BlockPos base) {
+        click(client, base, Direction.UP);
+        pending = base;
+        phase = Phase.WAIT_CRYSTAL;
+        pendingDeadline = ticks + confirmTicks(client);
+    }
+
+    private boolean canHoldCrystal(MinecraftClient client, PlayerEntity target, BlockPos base) {
+        BlockPos above = base.up();
+        Vec3d eye = client.player.getEyePos();
+        double reach = client.player.getBlockInteractionRange();
+        double attackReach = client.player.getEntityInteractionRange();
+        return eye.squaredDistanceTo(Vec3d.ofCenter(base)) <= reach * reach
+                // A crystal that cannot be attacked from here would just stay and block the spot.
+                && distanceSquared(eye, new Box(above.getX() - 0.5, above.getY(), above.getZ() - 0.5,
+                        above.getX() + 1.5, above.getY() + 2, above.getZ() + 1.5)) <= attackReach * attackReach
+                && target.squaredDistanceTo(above.getX() + 0.5, above.getY(), above.getZ() + 0.5) <= 12
+                && client.world.getBlockState(above).isAir()
+                && client.world.getOtherEntities(null, new Box(above.getX(), above.getY(), above.getZ(),
+                        above.getX() + 1, above.getY() + 2, above.getZ() + 1)).isEmpty();
     }
 
     private PlayerEntity findTarget(MinecraftClient client) {
@@ -126,7 +217,7 @@ public final class AutoCrystal extends Module {
                 client.interactionManager.attackEntity(player, entity);
                 player.swingHand(Hand.MAIN_HAND);
                 attacked.put(entity.getId(), ticks);
-                if (pending != null && entity.getBlockPos().equals(pending.up())) pending = null;
+                if (pending != null && entity.getBlockPos().equals(pending.up())) finish();
                 cooldown = delay.intValue();
             }
             return true;
@@ -150,27 +241,18 @@ public final class AutoCrystal extends Module {
             for (int dx = -2; dx <= 2; dx++) {
                 for (int dz = -2; dz <= 2; dz++) {
                     BlockPos base = feet.add(dx, dy, dz);
-                    BlockPos above = base.up();
-                    // A crystal that cannot be attacked from here would just stay and block the spot.
-                    if (distanceSquared(eye, new Box(above.getX() - 0.5, above.getY(), above.getZ() - 0.5,
-                            above.getX() + 1.5, above.getY() + 2, above.getZ() + 1.5)) > attackReach * attackReach) {
-                        continue;
-                    }
-                    if (blocked.containsKey(base) || client.world.isOutOfHeightLimit(above)
+                    if (blocked.containsKey(base) || client.world.isOutOfHeightLimit(base.up())
                             || !client.world.getWorldBorder().contains(base)) continue;
-                    double score = target.squaredDistanceTo(above.getX() + 0.5, above.getY(), above.getZ() + 0.5);
-                    if (score >= bestScore || score > 12
-                            || eye.squaredDistanceTo(Vec3d.ofCenter(base)) > reach * reach) continue;
-                    if (!client.world.getBlockState(above).isAir() || !client.world.getOtherEntities(null,
-                            new Box(above.getX(), above.getY(), above.getZ(),
-                                    above.getX() + 1, above.getY() + 2, above.getZ() + 1)).isEmpty()) continue;
+                    double score = target.squaredDistanceTo(base.getX() + 0.5, base.getY() + 1, base.getZ() + 0.5);
+                    if (score >= bestScore || !canHoldCrystal(client, target, base)) continue;
                     BlockState state = client.world.getBlockState(base);
                     Direction support = null;
                     if (!state.isOf(Blocks.OBSIDIAN) && !state.isOf(Blocks.BEDROCK)) {
                         if (!hasObsidian) continue;
                         score += 1; // prefer a base that already exists
                         if (score >= bestScore || !state.isReplaceable()) continue;
-                        if (!client.world.getOtherEntities(null, new Box(base),
+                        // A moving player is ahead of where it is drawn here, so keep a margin around the block.
+                        if (!client.world.getOtherEntities(null, new Box(base).expand(0.25, 0, 0.25),
                                 e -> e instanceof LivingEntity || e instanceof EndCrystalEntity).isEmpty()) continue;
                         support = findSupport(client, base);
                         if (support == null) continue;
@@ -181,25 +263,31 @@ public final class AutoCrystal extends Module {
                 }
             }
         }
-        if (best == null) return;
+        if (best == null) {
+            report(client, hasObsidian ? "No valid position in reach" : "No Obsidian in hotbar", null);
+            return;
+        }
 
         PlayerInventory inventory = player.getInventory();
         int crystalSlot = findHotbar(inventory, Items.END_CRYSTAL);
-        int obsidianSlot = findHotbar(inventory, Items.OBSIDIAN);
         if (crystalSlot < 0) return;
         int previous = inventory.getSelectedSlot();
-        if (bestSupport != null) {
-            inventory.setSelectedSlot(obsidianSlot);
-            click(client, best.offset(bestSupport), bestSupport.getOpposite());
-        }
-        if (client.world.getBlockState(best).isOf(Blocks.OBSIDIAN)
-                || client.world.getBlockState(best).isOf(Blocks.BEDROCK)) {
+        if (bestSupport == null) { // the server already sent us this block
             inventory.setSelectedSlot(crystalSlot);
-            click(client, best, Direction.UP);
-            pending = best;
-            pendingDeadline = ticks + confirmTicks(client);
+            placeCrystal(client, best);
         } else {
-            blocked.put(best, ticks + BLOCKED_TICKS);
+            inventory.setSelectedSlot(findHotbar(inventory, Items.OBSIDIAN));
+            boolean accepted = click(client, best.offset(bestSupport), bestSupport.getOpposite());
+            pending = best;
+            if (accepted) {
+                // What the client shows now is only its own guess. Wait for the server.
+                sequence = client.world.getPendingUpdateManager().getSequence();
+                phase = Phase.WAIT_BASE;
+                pendingDeadline = ticks + confirmTicks(client) + 10;
+                report(client, "Waiting for server", best);
+            } else {
+                fail(client, "Placement not accepted", BLOCKED_TICKS);
+            }
         }
         if (swapBack.get()) inventory.setSelectedSlot(previous);
     }
@@ -235,10 +323,11 @@ public final class AutoCrystal extends Module {
         return null;
     }
 
-    private static void click(MinecraftClient client, BlockPos pos, Direction side) {
+    private static boolean click(MinecraftClient client, BlockPos pos, Direction side) {
         Vec3d hit = Vec3d.ofCenter(pos).add(side.getOffsetX() * 0.5, side.getOffsetY() * 0.5, side.getOffsetZ() * 0.5);
-        client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND,
-                new BlockHitResult(hit, side, pos, false));
+        boolean accepted = client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND,
+                new BlockHitResult(hit, side, pos, false)).isAccepted();
         client.player.swingHand(Hand.MAIN_HAND);
+        return accepted;
     }
 }

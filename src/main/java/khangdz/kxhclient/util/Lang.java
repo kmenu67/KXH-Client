@@ -6,6 +6,22 @@ import java.util.Map;
 public final class Lang {
     public static final String[] NAMES = {"English", "Tiếng Việt"};
     private static final Map<String, String> VIETNAMESE = Map.ofEntries(
+            Map.entry("Debug messages", "Thông báo gỡ lỗi"),
+            Map.entry("No answer from server", "Server không trả lời"),
+            Map.entry("Crystal did not appear", "Crystal không xuất hiện"),
+            Map.entry("New target", "Mục tiêu mới"),
+            Map.entry("Server refused the Obsidian", "Server từ chối Obsidian"),
+            Map.entry("Position no longer valid", "Vị trí không còn hợp lệ"),
+            Map.entry("Obsidian confirmed", "Đã xác nhận Obsidian"),
+            Map.entry("No valid position in reach", "Không có vị trí hợp lệ trong tầm"),
+            Map.entry("No Obsidian in hotbar", "Thanh nhanh không có Obsidian"),
+            Map.entry("Waiting for server", "Đang chờ server"),
+            Map.entry("Placement not accepted", "Không đặt được"),
+            Map.entry("Status messages", "Thông báo trạng thái"),
+            Map.entry("No Totem left", "Hết Totem"),
+            Map.entry("Totem swap sent", "Đã gửi lệnh đổi Totem"),
+            Map.entry("Offhand synced", "Tay phụ đã đồng bộ"),
+            Map.entry("Swap was corrected, retrying", "Server sửa lại, đang thử lại"),
             Map.entry("World", "Thế giới"),
             Map.entry("Auto Mine", "Tự đào"),
             Map.entry("Holds the attack button for you", "Tự giữ chuột trái"),
@@ -173,7 +189,7 @@ public final class Lang {
             Map.entry("Ice", "Băng"),
             Map.entry("ON", "BẬT"),
             Map.entry("OFF", "TẮT"),
-            Map.entry("Auto Crystal: cannot place here, pausing", "Auto Crystal: không đặt được ở đây, tạm nghỉ"));
+            Map.entry("Refresh", "Làm mới"));
     private static int language;
 
     private Lang() { }

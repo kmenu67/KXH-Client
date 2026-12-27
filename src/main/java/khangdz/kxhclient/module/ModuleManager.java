@@ -64,6 +64,8 @@ public final class ModuleManager {
 
     public boolean autoMineHolding() { return autoMine.isHolding(); }
 
+    public void onActionAcknowledged(int sequence) { autoCrystal.onActionAcknowledged(sequence); }
+
     public void onEntitySpawn(Entity entity) { autoCrystal.onEntitySpawn(entity); }
 
     public AutoTotem autoTotem() { return autoTotem; }
