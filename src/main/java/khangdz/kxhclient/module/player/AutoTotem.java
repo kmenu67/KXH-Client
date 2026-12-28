@@ -7,6 +7,7 @@ import khangdz.kxhclient.setting.NumberSetting;
 import khangdz.kxhclient.util.Lang;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.mob.Monster;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.Items;
 import net.minecraft.screen.ScreenHandler;
@@ -29,6 +30,8 @@ public final class AutoTotem extends Module {
     private final NumberSetting backupHealth =
             add(new NumberSetting("hand_health", "Main hand at health", 12, 1, 20, 1));
 
+    private final BoolSetting surrounded =
+            add(new BoolSetting("surrounded", "Main hand vs 2+ mobs", true));
     private final BoolSetting messages = add(new BoolSetting("messages", "Status messages", false));
 
     private long ticks;
@@ -37,6 +40,7 @@ public final class AutoTotem extends Module {
     private long lockedUntil;
     private int wait;
     private int previousSlot = -1;
+    private int nearby;
     private boolean holding;
     private ClientPlayerEntity owner;
 
@@ -65,6 +69,7 @@ public final class AutoTotem extends Module {
         lockedUntil = 0;
         previousSlot = -1;
         holding = false;
+        nearby = 0;
         unconfirmed = false;
         warnedEmpty = false;
         owner = null;
@@ -153,7 +158,8 @@ public final class AutoTotem extends Module {
      * refilled. It has to be selected before the hit, so it works by health, not by reaction.
      */
     private void keepBackup(ClientPlayerEntity player) {
-        if (!backup.get() || !player.isAlive() || player.getHealth() > backupHealth.get()) {
+        boolean needed = player.getHealth() <= backupHealth.get() || surrounded.get() && attackers(player) >= 2;
+        if (!backup.get() || !player.isAlive() || !needed) {
             releaseHand(player);
             return;
         }
@@ -165,7 +171,39 @@ public final class AutoTotem extends Module {
             inventory.setSelectedSlot(slot);
             return;
         }
+        if (player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) stockHotbar(player);
         releaseHand(player);
+    }
+
+    private int attackers(ClientPlayerEntity player) {
+        // Checked a few times a second; the result barely changes from tick to tick.
+        if (ticks % 5 == 0) {
+            nearby = MinecraftClient.getInstance().world.getOtherEntities(player, player.getBoundingBox().expand(5),
+                    e -> e instanceof Monster && e.isAlive()).size();
+        }
+        return nearby;
+    }
+
+    /** With no totem in the hotbar, moves one from the inventory into an empty hotbar slot. */
+    private void stockHotbar(ClientPlayerEntity player) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (!backup.get() || ticks < lockedUntil || client.currentScreen != null) return;
+        ScreenHandler handler = player.playerScreenHandler;
+        int empty = emptyHotbar(player.getInventory());
+        if (player.currentScreenHandler != handler || empty < 0) return;
+        for (int slot = 9; slot < STORAGE_SIZE; slot++) { // main inventory in the player's own screen
+            if (!handler.getSlot(slot).getStack().isOf(Items.TOTEM_OF_UNDYING)) continue;
+            lockedUntil = ticks + roundTripTicks(client);
+            client.interactionManager.clickSlot(handler.syncId, slot, empty, SlotActionType.SWAP, player);
+            return;
+        }
+    }
+
+    private static int emptyHotbar(PlayerInventory inventory) {
+        for (int slot = 0; slot < 9; slot++) {
+            if (inventory.getStack(slot).isEmpty()) return slot;
+        }
+        return -1;
     }
 
     private void releaseHand(ClientPlayerEntity player) {

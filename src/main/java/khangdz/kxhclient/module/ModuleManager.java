@@ -3,6 +3,7 @@ package khangdz.kxhclient.module;
 import khangdz.kxhclient.hud.KeystrokesWidget;
 import khangdz.kxhclient.hud.TextWidget;
 import khangdz.kxhclient.module.combat.Aimbot;
+import khangdz.kxhclient.module.combat.AntiKnockback;
 import khangdz.kxhclient.module.combat.AutoWeapon;
 import khangdz.kxhclient.module.misc.FriendsModule;
 import khangdz.kxhclient.module.misc.Notifications;
@@ -37,10 +38,11 @@ public final class ModuleManager {
     private final AutoTotem autoTotem = new AutoTotem();
     private final Aimbot aimbot = new Aimbot();
     private final AutoMine autoMine = new AutoMine();
+    private final AntiKnockback antiKnockback = new AntiKnockback();
     private final AutoCrystal autoCrystal = new AutoCrystal();
     private final Notifications notifications = new Notifications();
     private final List<Module> modules = List.of(autoTotem, new AutoTool(), new InventoryManager(),
-            aimbot, new AutoWeapon(), autoMine, new EntityEsp(), new Nametags(), notifications,
+            aimbot, antiKnockback, new AutoWeapon(), autoMine, new EntityEsp(), new Nametags(), notifications,
             new FriendsModule(), new Profiles(), autoCrystal, new OreXray(),
             new BlockXray(), new PlayerEsp(), new FreeCam(),
             new HudModule(new TextWidget("coordinates", "Coordinates", 1, 2, client -> client.player == null ? "XYZ: -" :
@@ -57,6 +59,8 @@ public final class ModuleManager {
             if (m != notifications) m.listen(changed -> notifications.module(changed.name, changed.isEnabled()));
         }
     }
+
+    public boolean antiKnockback() { return antiKnockback.isEnabled(); }
 
     public boolean aimbotAttacking() { return aimbot.isAttacking(); }
 

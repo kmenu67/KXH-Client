@@ -72,6 +72,10 @@ public final class KxhClient implements ClientModInitializer {
         return activeModules != null && activeModules.autoTotem().holdsMainHand();
     }
 
+    public static boolean antiKnockback() {
+        return activeModules != null && activeModules.antiKnockback();
+    }
+
     public static boolean aimbotAttacking() {
         return activeModules != null && activeModules.aimbotAttacking();
     }

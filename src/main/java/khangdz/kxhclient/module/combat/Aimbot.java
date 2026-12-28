@@ -17,6 +17,8 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
@@ -57,6 +59,12 @@ public final class Aimbot extends Module {
     private final NumberSetting minCps = add(new NumberSetting("min_cps", "Min CPS", 8, 1, 20, 1));
     private final NumberSetting maxCps = add(new NumberSetting("max_cps", "Max CPS", 12, 1, 20, 1));
     private final BoolSetting random = add(new BoolSetting("random", "Random interval", true));
+    private final BoolSetting multi = add(new BoolSetting("multi", "Multi Target", false));
+    private final NumberSetting maxTargets = add(new NumberSetting("max_targets", "Max targets", 4, 2, 8, 1));
+    private final CycleSetting switching = add(new CycleSetting("switching", "Target switching", 0,
+            "Every hit", "On death"));
+    /** Multi Target turn order: the one hit longest ago is in front. */
+    private final List<LivingEntity> group = new ArrayList<>();
     private final TargetSelector selector =
             new TargetSelector(hostiles, passives, players, others, ignoreNamed, ignoreTamed);
     private final Projector projector = new Projector();
@@ -83,6 +91,7 @@ public final class Aimbot extends Module {
         attacked = null;
         attacking = false;
         nextClick = 0;
+        group.clear();
         selector.clear();
     }
 
@@ -97,27 +106,68 @@ public final class Aimbot extends Module {
             return;
         }
         double minDot = Math.cos(Math.toRadians(fov.get() / 2)) - 1.0e-6;
-        // Keep the current target while it still qualifies.
-        if (target == null || !qualifies(client, target, minDot)) {
-            target = null;
-            double best = Double.MAX_VALUE;
-            for (LivingEntity living : selector.candidates(client)) {
-                if (!inCone(client, living, minDot)) continue;
-                double score = switch (priority.get()) {
-                    case 1 -> player.squaredDistanceTo(living);
-                    case 2 -> living.getHealth();
-                    default -> -Aim.alignment(player, living);
-                };
-                // The raycast is the costly check, so only a new best candidate gets one.
-                if (score < best && player.canSee(living)) {
-                    best = score;
-                    target = living;
-                }
-            }
+        if (multi.get()) {
+            updateGroup(client, minDot);
+            target = pickFromGroup();
+        } else {
+            group.clear();
+            // Keep the current target while it still qualifies.
+            if (target == null || !qualifies(client, target, minDot)) target = best(client, minDot, null);
         }
         if (target == null) return;
         if (rotate.get()) Aim.turn(player, target, speed.get(), smoothing.get());
         if (autoClick.get()) click(client);
+    }
+
+    private double score(ClientPlayerEntity player, LivingEntity living) {
+        return switch (priority.get()) {
+            case 1 -> player.squaredDistanceTo(living);
+            case 2 -> living.getHealth();
+            default -> -Aim.alignment(player, living);
+        };
+    }
+
+    /** The best visible candidate in the cone that is not in the excluded list. */
+    private LivingEntity best(MinecraftClient client, double minDot, List<LivingEntity> excluded) {
+        ClientPlayerEntity player = client.player;
+        LivingEntity found = null;
+        double bestScore = Double.MAX_VALUE;
+        for (LivingEntity living : selector.candidates(client)) {
+            if (!inCone(client, living, minDot) || excluded != null && excluded.contains(living)) continue;
+            double score = score(player, living);
+            // The raycast is the costly check, so only a new best candidate gets one.
+            if (score < bestScore && player.canSee(living)) {
+                bestScore = score;
+                found = living;
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Members stay while valid, in range and visible, even after the camera turns to another one
+     * and they leave the cone. New ones must appear inside the cone.
+     */
+    private void updateGroup(MinecraftClient client, double minDot) {
+        ClientPlayerEntity player = client.player;
+        double max = range.get() * range.get();
+        group.removeIf(e -> e.isRemoved() || !selector.isValid(player, e)
+                || player.squaredDistanceTo(e) > max || !player.canSee(e));
+        while (group.size() > maxTargets.intValue()) group.removeLast();
+        while (group.size() < maxTargets.intValue()) {
+            LivingEntity next = best(client, minDot, group);
+            if (next == null) break;
+            group.add(next);
+        }
+    }
+
+    private LivingEntity pickFromGroup() {
+        // "On death" stays on one member until it drops out of the group.
+        if (switching.get() == 1 && target != null && group.contains(target)) return target;
+        for (LivingEntity member : group) {
+            if (member.hurtTime == 0) return member;
+        }
+        return group.isEmpty() ? null : group.getFirst();
     }
 
     private boolean inCone(MinecraftClient client, LivingEntity entity, double minDot) {
@@ -157,6 +207,7 @@ public final class Aimbot extends Module {
         client.interactionManager.attackEntity(player, target);
         player.swingHand(Hand.MAIN_HAND);
         attacked = target;
+        if (group.remove(target)) group.addLast(target); // back of the queue
         double low = Math.min(minCps.get(), maxCps.get()), high = Math.max(minCps.get(), maxCps.get());
         double cps = byCooldown || !random.get() || high <= low ? high
                 : ThreadLocalRandom.current().nextDouble(low, high);

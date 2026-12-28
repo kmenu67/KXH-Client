@@ -6,6 +6,14 @@ import java.util.Map;
 public final class Lang {
     public static final String[] NAMES = {"English", "Tiếng Việt"};
     private static final Map<String, String> VIETNAMESE = Map.ofEntries(
+            Map.entry("Anti Knockback", "Chống đẩy lùi"),
+            Map.entry("Ignores knockback from hits and explosions", "Bỏ qua đẩy lùi khi bị đánh, nổ"),
+            Map.entry("Main hand vs 2+ mobs", "Tay chính khi có từ 2 quái"),
+            Map.entry("Max targets", "Số mục tiêu tối đa"),
+            Map.entry("Target switching", "Đổi mục tiêu"),
+            Map.entry("Every hit", "Sau mỗi đòn"),
+            Map.entry("On death", "Khi mục tiêu chết"),
+            Map.entry("Multi Target", "Đa mục tiêu"),
             Map.entry("Aims at targets and can attack them", "Ngắm và tự đánh mục tiêu"),
             Map.entry("Rotate camera", "Xoay camera"),
             Map.entry("Click timing", "Nhịp đánh"),
