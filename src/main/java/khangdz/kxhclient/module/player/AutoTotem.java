@@ -88,7 +88,7 @@ public final class AutoTotem extends Module {
             wait--;
             return;
         }
-        equip(client);
+        equip(client, false);
     }
 
     /** The server has just consumed a totem, so it has applied everything sent before it. */
@@ -99,18 +99,22 @@ public final class AutoTotem extends Module {
         lockedUntil = 0;
         unconfirmed = false;
         wait = delay.intValue();
+        // The offhand is already empty on the server, although the inventory update has not arrived.
+        if (wait == 0) equip(client, true);
     }
 
     /** Called on the client thread after the server changed inventory contents. */
     public void onInventoryPacket(MinecraftClient client) {
-        if (isEnabled() && wait == 0) equip(client);
+        if (isEnabled() && wait == 0) equip(client, false);
     }
 
-    private void equip(MinecraftClient client) {
+    /** With popped set, the health and offhand the client still shows are out of date. */
+    private void equip(MinecraftClient client, boolean popped) {
         ClientPlayerEntity player = client.player;
         if (player == null || client.interactionManager == null || ticks < lockedUntil) return;
-        if (!player.isAlive() || player.isSpectator() || player.isCreative()) return;
-        if (player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING) || player.getHealth() > health.get()) return;
+        if (player.isSpectator() || player.isCreative()) return;
+        if (!popped && (!player.isAlive() || player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)
+                || player.getHealth() > health.get())) return;
 
         ScreenHandler handler = player.currentScreenHandler;
         int selected = player.getInventory().getSelectedSlot();

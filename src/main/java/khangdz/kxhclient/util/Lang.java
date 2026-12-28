@@ -6,6 +6,7 @@ import java.util.Map;
 public final class Lang {
     public static final String[] NAMES = {"English", "Tiếng Việt"};
     private static final Map<String, String> VIETNAMESE = Map.ofEntries(
+            Map.entry("Click while Aimbot off", "Bấm cả khi tắt Aimbot"),
             Map.entry("Anti Knockback", "Chống đẩy lùi"),
             Map.entry("Ignores knockback from hits and explosions", "Bỏ qua đẩy lùi khi bị đánh, nổ"),
             Map.entry("Main hand vs 2+ mobs", "Tay chính khi có từ 2 quái"),

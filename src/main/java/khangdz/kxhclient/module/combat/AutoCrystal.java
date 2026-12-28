@@ -34,8 +34,8 @@ import java.util.Map;
 
 public final class AutoCrystal extends Module {
     private static final int RETRY_TICKS = 5;
-    private static final int BLOCKED_TICKS = 20;
-    private static final int REFUSED_TICKS = 60;
+    private static final int BLOCKED_TICKS = 10;
+    private static final int REFUSED_TICKS = 20;
 
     private final NumberSetting targetRange = add(new NumberSetting("range", "Target range", 6, 2, 12, 0.5));
     private final NumberSetting minHealth = add(new NumberSetting("min_health", "Stop below health", 8, 0, 20, 1));
@@ -58,6 +58,9 @@ public final class AutoCrystal extends Module {
     private long pendingDeadline;
     private int sequence;
     private int acknowledged = -1;
+    private long answeredAt = -1;
+    /** How often each position failed for this target, to back off only the bad ones. */
+    private final Map<BlockPos, Integer> failures = new HashMap<>();
     private long ticks;
     private int cooldown;
     private PlayerEntity current;
@@ -83,6 +86,7 @@ public final class AutoCrystal extends Module {
 
     private void reset() {
         blocked.clear();
+        failures.clear();
         own.clear();
         pending = null;
         phase = Phase.IDLE;
@@ -91,12 +95,46 @@ public final class AutoCrystal extends Module {
     /** The server has processed every action up to this number and its block states are applied. */
     public void onActionAcknowledged(int value) {
         acknowledged = Math.max(acknowledged, value);
+        if (pending == null || acknowledged < sequence) return;
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (phase == Phase.WAIT_BASE && current != null && !current.isRemoved() && canAct(client)) {
+            confirmBase(client, current); // place the crystal now, not next tick
+        } else if (phase == Phase.WAIT_CRYSTAL && answeredAt < 0) {
+            answeredAt = ticks;
+        }
+    }
+
+    private boolean canAct(MinecraftClient client) {
+        ClientPlayerEntity player = client.player;
+        return isEnabled() && player != null && client.currentScreen == null && player.isAlive()
+                && !player.isSpectator() && !player.isUsingItem()
+                && player.getHealth() + player.getAbsorptionAmount() >= minHealth.get();
     }
 
     public void onEntitySpawn(Entity entity) {
-        if (pending != null && entity instanceof EndCrystalEntity && entity.getBlockPos().equals(pending.up())) {
-            finish();
+        if (!isEnabled() || !(entity instanceof EndCrystalEntity)) return;
+        if (pending != null && entity.getBlockPos().equals(pending.up())) finish();
+        // Detonate as soon as it exists.
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (cooldown == 0 && current != null && !current.isRemoved() && canAct(client)
+                && isHittable(client.player, current, entity)) {
+            attackCrystal(client, entity);
         }
+    }
+
+    private boolean isHittable(ClientPlayerEntity player, PlayerEntity target, Entity crystal) {
+        double reach = player.getEntityInteractionRange();
+        return crystal.squaredDistanceTo(target) <= 36
+                && distanceSquared(player.getEyePos(), crystal.getBoundingBox()) <= reach * reach;
+    }
+
+    private void attackCrystal(MinecraftClient client, Entity crystal) {
+        if (attacked.containsKey(crystal.getId())) return;
+        client.interactionManager.attackEntity(client.player, crystal);
+        client.player.swingHand(Hand.MAIN_HAND);
+        attacked.put(crystal.getId(), ticks);
+        if (pending != null && crystal.getBlockPos().equals(pending.up())) finish();
+        cooldown = delay.intValue();
     }
 
     private void finish() {
@@ -105,7 +143,9 @@ public final class AutoCrystal extends Module {
     }
 
     private void fail(MinecraftClient client, String reason, int blockTicks) {
-        blocked.put(pending, ticks + blockTicks);
+        // 10 ticks the first time, doubling for a position that keeps failing.
+        int count = failures.merge(pending, 1, Integer::sum);
+        blocked.put(pending, ticks + Math.min(blockTicks << Math.min(count - 1, 3), 100));
         report(client, reason, pending);
         finish();
     }
@@ -126,7 +166,8 @@ public final class AutoCrystal extends Module {
         ticks++;
         ClientPlayerEntity player = client.player;
         // Timeouts are handled before any early return.
-        if (pending != null && ticks >= pendingDeadline) {
+        boolean missing = phase == Phase.WAIT_CRYSTAL && answeredAt >= 0 && ticks - answeredAt >= 3;
+        if (pending != null && (ticks >= pendingDeadline || missing)) {
             fail(client, phase == Phase.WAIT_BASE ? "No answer from server" : "Crystal did not appear", BLOCKED_TICKS);
         }
         if (client.currentScreen != null || !player.isAlive() || player.isSpectator() || player.isUsingItem()) return;
@@ -178,7 +219,15 @@ public final class AutoCrystal extends Module {
         click(client, base, Direction.UP);
         pending = base;
         phase = Phase.WAIT_CRYSTAL;
+        sequence = sentSequence(client);
+        answeredAt = -1;
         pendingDeadline = ticks + confirmTicks(client);
+    }
+
+    /** Number the game gave to the interaction just sent. */
+    private static int sentSequence(MinecraftClient client) {
+        return ((PendingUpdateManagerAccessor) ((ClientWorldAccessor) client.world).kxhclient$pendingUpdates())
+                .kxhclient$sequence();
     }
 
     private boolean canHoldCrystal(MinecraftClient client, PlayerEntity target, BlockPos base) {
@@ -215,20 +264,11 @@ public final class AutoCrystal extends Module {
 
     /** Returns true if a usable crystal exists, whether it was hit now or is waiting for the server. */
     private boolean detonate(MinecraftClient client, PlayerEntity target) {
-        ClientPlayerEntity player = client.player;
-        double reach = player.getEntityInteractionRange();
-        Vec3d eye = player.getEyePos();
         attacked.values().removeIf(time -> ticks - time >= RETRY_TICKS);
         for (Entity entity : client.world.getEntities()) {
             if (!(entity instanceof EndCrystalEntity) || !entity.isAlive()) continue;
-            if (entity.squaredDistanceTo(target) > 36 || distanceSquared(eye, entity.getBoundingBox()) > reach * reach) continue;
-            if (!attacked.containsKey(entity.getId())) {
-                client.interactionManager.attackEntity(player, entity);
-                player.swingHand(Hand.MAIN_HAND);
-                attacked.put(entity.getId(), ticks);
-                if (pending != null && entity.getBlockPos().equals(pending.up())) finish();
-                cooldown = delay.intValue();
-            }
+            if (!isHittable(client.player, target, entity)) continue;
+            attackCrystal(client, entity);
             return true;
         }
         return false;
@@ -292,8 +332,7 @@ public final class AutoCrystal extends Module {
             pending = best;
             if (accepted) {
                 // What the client shows now is only its own guess. Wait for the server.
-                sequence = ((PendingUpdateManagerAccessor) ((ClientWorldAccessor) client.world).kxhclient$pendingUpdates())
-                        .kxhclient$sequence();
+                sequence = sentSequence(client);
                 phase = Phase.WAIT_BASE;
                 pendingDeadline = ticks + confirmTicks(client) + 10;
                 report(client, "Waiting for server", best);

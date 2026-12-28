@@ -8,9 +8,11 @@ import khangdz.kxhclient.setting.ColorSetting;
 import khangdz.kxhclient.setting.CycleSetting;
 import khangdz.kxhclient.setting.NumberSetting;
 import khangdz.kxhclient.util.Projector;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.option.KeyBinding;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Hand;
@@ -65,6 +67,9 @@ public final class Aimbot extends Module {
             "Every hit", "On death"));
     /** Multi Target turn order: the one hit longest ago is in front. */
     private final List<LivingEntity> group = new ArrayList<>();
+    private final BoolSetting clickWhenOff = add(new BoolSetting("click_off", "Click while Aimbot off", false));
+    /** What the camera follows. Stays put while Multi Target cycles its hits. */
+    private LivingEntity view;
     private final TargetSelector selector =
             new TargetSelector(hostiles, passives, players, others, ignoreNamed, ignoreTamed);
     private final Projector projector = new Projector();
@@ -92,6 +97,7 @@ public final class Aimbot extends Module {
         attacking = false;
         nextClick = 0;
         group.clear();
+        view = null;
         selector.clear();
     }
 
@@ -103,6 +109,7 @@ public final class Aimbot extends Module {
         // With Free Cam on, the view on screen is not the player's, so the player is left alone.
         if (client.currentScreen != null || !player.isAlive() || player.isSpectator() || FreeCam.active() != null) {
             target = null;
+            nextClick = 0;
             return;
         }
         double minDot = Math.cos(Math.toRadians(fov.get() / 2)) - 1.0e-6;
@@ -114,9 +121,33 @@ public final class Aimbot extends Module {
             // Keep the current target while it still qualifies.
             if (target == null || !qualifies(client, target, minDot)) target = best(client, minDot, null);
         }
-        if (target == null) return;
-        if (rotate.get()) Aim.turn(player, target, speed.get(), smoothing.get());
-        if (autoClick.get()) click(client);
+        if (rotate.get()) turnToView(player);
+        if (autoClick.get()) click(client); // runs with or without a target
+    }
+
+    /** Auto Click keeps working with Aimbot switched off, if asked to. */
+    public void tickWhenOff(MinecraftClient client) {
+        if (!autoClick.get() || !clickWhenOff.get()) return;
+        ClientPlayerEntity player = client.player;
+        if (client.currentScreen != null || !player.isAlive() || player.isSpectator() || FreeCam.active() != null) {
+            nextClick = 0;
+            return;
+        }
+        attacking = false;
+        target = null;
+        click(client);
+    }
+
+    private void turnToView(ClientPlayerEntity player) {
+        if (!multi.get() || switching.get() == 1) {
+            view = target;
+        } else if (view == null || !group.contains(view)) {
+            view = null;
+            for (LivingEntity member : group) {
+                if (view == null || score(player, member) < score(player, view)) view = member;
+            }
+        }
+        if (view != null) Aim.turn(player, view, speed.get(), smoothing.get());
     }
 
     private double score(ClientPlayerEntity player, LivingEntity living) {
@@ -182,36 +213,50 @@ public final class Aimbot extends Module {
     }
 
     /**
-     * A normal attack on the current target, the same call a click makes. Nothing is held down and
-     * knockback, criticals and sprint are left to vanilla.
+     * One click per interval. A target in reach is attacked directly; otherwise it is an ordinary
+     * press of the attack key, which swings at whatever is under the crosshair.
      */
     private void click(MinecraftClient client) {
         ClientPlayerEntity player = client.player;
         // A held attack button, yours or Auto Mine's, always comes first.
-        if (!client.isWindowFocused() || player.isUsingItem() || client.options.attackKey.isPressed()) return;
+        if (!client.isWindowFocused() || player.isUsingItem() || client.options.attackKey.isPressed()) {
+            nextClick = 0;
+            return;
+        }
+        boolean inReach = target != null && inReach(player, target);
+        attacking = inReach;
+        long now = System.nanoTime();
+        if (nextClick != 0 && now < nextClick) return;
+        boolean byCooldown = timing.get() == 0;
+        if (byCooldown && player.getAttackCooldownProgress(0.5f) < 1.0f) return;
+        if (inReach) {
+            // Weak or ignored hits also give weak or no knockback, so wait out the immunity.
+            if (byCooldown && target.hurtTime > 0) return;
+            client.interactionManager.attackEntity(player, target);
+            player.swingHand(Hand.MAIN_HAND);
+            attacked = target;
+            if (group.remove(target)) group.addLast(target); // back of the queue
+        } else {
+            KeyBinding.onKeyPressed(KeyBindingHelper.getBoundKeyOf(client.options.attackKey));
+        }
+        double low = Math.min(minCps.get(), maxCps.get()), high = Math.max(minCps.get(), maxCps.get());
+        double cps = byCooldown || !random.get() || high <= low ? high
+                : ThreadLocalRandom.current().nextDouble(low, high);
+        // Count from the planned time, not from this tick, so the average rate is kept.
+        long base = nextClick == 0 ? now : Math.max(nextClick, now - 50_000_000L);
+        nextClick = base + (long) (1_000_000_000L / cps);
+    }
+
+    private boolean inReach(ClientPlayerEntity player, LivingEntity entity) {
         // Spears attack through their own action, so a normal attack would only swing.
-        if (Registries.ITEM.getId(player.getMainHandStack().getItem()).getPath().endsWith("_spear")) return;
-        Box box = target.getBoundingBox();
+        if (Registries.ITEM.getId(player.getMainHandStack().getItem()).getPath().endsWith("_spear")) return false;
+        Box box = entity.getBoundingBox();
         Vec3d eye = player.getEyePos();
         double x = eye.x - MathHelper.clamp(eye.x, box.minX, box.maxX);
         double y = eye.y - MathHelper.clamp(eye.y, box.minY, box.maxY);
         double z = eye.z - MathHelper.clamp(eye.z, box.minZ, box.maxZ);
         double reach = player.getEntityInteractionRange();
-        if (x * x + y * y + z * z > reach * reach) return;
-        attacking = true;
-        long now = System.nanoTime();
-        if (now < nextClick) return;
-        boolean byCooldown = timing.get() == 0;
-        // Weak or ignored hits also give weak or no knockback, so wait for both.
-        if (byCooldown && (target.hurtTime > 0 || player.getAttackCooldownProgress(0.5f) < 1.0f)) return;
-        client.interactionManager.attackEntity(player, target);
-        player.swingHand(Hand.MAIN_HAND);
-        attacked = target;
-        if (group.remove(target)) group.addLast(target); // back of the queue
-        double low = Math.min(minCps.get(), maxCps.get()), high = Math.max(minCps.get(), maxCps.get());
-        double cps = byCooldown || !random.get() || high <= low ? high
-                : ThreadLocalRandom.current().nextDouble(low, high);
-        nextClick = now + (long) (1_000_000_000L / cps);
+        return x * x + y * y + z * z <= reach * reach;
     }
 
     private void reportKill() {

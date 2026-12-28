@@ -118,6 +118,8 @@ public final class ModuleManager {
                 m.setEnabled(false);
             }
         }
+        // Auto Click can be set to run while Aimbot itself is off.
+        if (!aimbot.isEnabled()) aimbot.tickWhenOff(client);
     }
 
     public void render(MinecraftClient client, DrawContext context, float tickDelta) {

@@ -45,7 +45,7 @@ final class TargetSelector {
     }
 
     List<LivingEntity> candidates(MinecraftClient client) {
-        if (scannedAt != tick || candidates.isEmpty()) {
+        if (scannedAt != tick) {
             scannedAt = tick;
             candidates.clear();
             for (Entity entity : client.world.getEntities()) {
