@@ -1,16 +1,16 @@
-# KXH Client 1.4
+# KXH Client 1.5
 
 Fabric client mod for Minecraft Java 1.21.11 (Java 21, Yarn mappings).
 
 Use it only in singleplayer or on servers that allow these features. Most public servers ban them.
 
 ## Build
-Push to GitHub; the `build` workflow uploads `kxh-client-1.4.jar`.
+Push to GitHub; the `build` workflow uploads `kxh-client-1.5.jar`.
 Locally (JDK 21, Gradle 9.2.1): `gradle clean build`, output in `build/libs/`.
 
 ## Install (Zalith Launcher 2)
 1. Create a Fabric 1.21.11 instance (Loader 0.18.4 or newer).
-2. Put Fabric API and `kxh-client-1.4.jar` in its `mods` folder.
+2. Put Fabric API and `kxh-client-1.5.jar` in its `mods` folder.
 3. Add an on-screen button mapped to **Right Control** (rebindable in Controls).
 
 ## Controls
