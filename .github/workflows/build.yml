@@ -1,8 +1,8 @@
-name: Build
-on: [push, workflow_dispatch]
+name: build
+on: [push, pull_request, workflow_dispatch]
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -10,8 +10,11 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: chmod +x gradlew && ./gradlew clean build
+        with:
+          gradle-version: '9.2.1'
+      - run: gradle clean build --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: kxh-client-2.0.0
-          path: build/libs/*.jar
+          name: kxh-client-1.4
+          path: build/libs/kxh-client-1.4.jar
+          if-no-files-found: error
